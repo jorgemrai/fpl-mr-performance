@@ -13,3 +13,8 @@ web/next-env.d.ts
 
 # Misc
 .DS_Store
+
+# Brain: HTML del modo prueba y marcas locales
+brain_test.html
+.brain-sent/
+.brain.local.*

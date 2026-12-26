@@ -25,6 +25,7 @@ pipeline/
   captain_log.py     # recomendación congelada en el deadline → data/captain_log/gw{N}.json
   backtest.py        # backtest del capitán por GW y acumulado (actual vs xp), solo consola
   backfill_xp.py     # reconstruye el xp de GW cerradas desde el historial de git (una vez)
+  brain/             # email de decisiones antes de cada deadline (equipo del usuario vía secrets)
   metrics/
     core.py          # funciones puras: ppm, per90, minutes_pct, defcon90, availability_chance…
     defcon.py        # umbral DefCon (game_config → config/metrics.yml) y frecuencia DefCon
@@ -49,7 +50,7 @@ web/
   components/
   lib/
   public/data/       # players.json, meta.json (generados)
-.github/workflows/   # update.yml (cron), deploy.yml (Pages), ci.yml (tests + build en PRs)
+.github/workflows/   # update.yml (cron), deploy.yml (Pages), ci.yml (PRs), brain.yml (email), fpl-api-probe.yml
 Makefile
 BACKLOG.md           # fases 2-4, no se implementan
 ```
@@ -162,6 +163,21 @@ Estado: `chance` = `chance_of_playing_next_round` si hay evento `is_next`, si no
 - `make haul-backtest` (pipeline/haul_backtest.py): GW8→última cerrada con la foto previa a cada deadline;
   Brier vs tasa base, calibración por tramos y 10+ en el top 10 por p_haul vs top 10 por xP.
 
+### Brain (`pipeline/brain`, `.github/workflows/brain.yml`, `config/brain.yml`)
+- Email antes de cada deadline (ventanas ~24 h y ~3 h; sin duplicados con una marca por GW y ventana en la caché
+  de Actions). Reutiliza xp, xp5_m y edge; **no usa p_haul**.
+- API pública verificada con `fpl-api-probe.yml` (imprime solo claves y tipos): picks del último deadline,
+  banco, historial, chips usados y fichajes con su precio. `my-team` da 403: transfers libres y precios de venta
+  se **calculan** (FT: +1 por GW, tope 5, Wildcard/Free Hit no gastan; venta: compra + mitad de la subida) y los
+  FT se pueden fijar con el secret `FPL_FREE_TRANSFERS`.
+- Decisiones (puras, `decide.py`): XI válido (1 POR, 3-5 DEF, 2-5 MED, 1-3 DEL) por xP, banca (POR + resto por
+  xP), C/V por xP; fichaje 1x1 por ganancia de xP a 5 GW con banco y máx. 3 por club, "guardar" si no llega a
+  `transfer_min_gain`; sin hits. Desempate: diferencia < `tie_xp` → menor propiedad, y se dice. Chips: solo informa.
+  Porteros: xP simplificado (aparición + 4·P(CS)).
+- **Privacidad (repo público):** secrets `FPL_ENTRY_ID`, `SMTP_*`, `MAIL_TO`; nunca se imprime el equipo, el id
+  ni el correo; errores sin URLs; el único artifact es el HTML del modo prueba con un equipo ficticio.
+- Email: colores de la paleta en línea en `render.py` (los clientes de correo no soportan variables CSS).
+
 ### Front
 - Next.js (App Router) + TypeScript estricto + Recharts. `output: 'export'`, `images.unoptimized = true`,
   `basePath` = `/<repo>` vía env `NEXT_PUBLIC_BASE_PATH` (vacío en local).
@@ -203,6 +219,7 @@ make dev       # next dev en localhost:3000
 make build     # next build (export estático a web/out)
 make sql       # resumen de snapshots con DuckDB
 make backtest  # backtest del capitán (actual vs xp), por GW y acumulado
+make brain-test # email del brain con un equipo ficticio (no envía)
 ```
 
 ## Plan (MVP)
