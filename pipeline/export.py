@@ -12,6 +12,7 @@ import polars as pl
 import yaml
 
 from pipeline import captain, captain_log
+from pipeline.metrics.xp import xp_block
 from pipeline.metrics import METRICS, add_metrics, add_percentiles, min_minutes
 from pipeline.metrics.core import availability_chance, form_last_n
 from pipeline.metrics.defcon import defcon_frequency, defcon_thresholds
@@ -218,7 +219,12 @@ def run(
 
     # Recomendación congelada en el deadline (data/captain_log/, junto a data/snapshots; no se publica).
     log_dir = log_dir if log_dir is not None else snapshot_dir.parent / "captain_log"
-    logged = captain_log.write_log(cap, table, players["fetched_at"][0], log_dir, now)
+    # Modelo "xp" en sombra: mismos candidatos, otro orden. No toca captain.json ni la web.
+    xp = None
+    if next_gw is not None:
+        results = captain_log.load_results(snapshot_dir.parent / "results")
+        xp = xp_block([c["i"] for c in cap["candidates"]], next_gw, table, fixtures, results)
+    logged = captain_log.write_log(cap, table, players["fetched_at"][0], log_dir, now, xp=xp)
     print(f"  captain_log: {logged}" if logged else "  captain_log: deadline pasado, registro congelado")
     return players_path, meta_path
 

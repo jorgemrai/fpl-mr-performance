@@ -23,12 +23,15 @@ pipeline/
   export.py          # snapshot → web/public/data/players.json + meta.json + captain.json
   captain.py         # capitán sugerido: FDR, filtro de titularidad, score, capitán/vice (puro)
   captain_log.py     # recomendación congelada en el deadline → data/captain_log/gw{N}.json
+  backtest.py        # backtest del capitán por GW y acumulado (actual vs xp), solo consola
+  backfill_xp.py     # reconstruye el xp de GW cerradas desde el historial de git (una vez)
   metrics/
     core.py          # funciones puras: ppm, per90, minutes_pct, defcon90, availability_chance…
     defcon.py        # umbral DefCon (game_config → config/metrics.yml) y frecuencia DefCon
     fixtures.py      # facilidad del rival en las próximas 3 GW
     ownership.py     # Δ ownership vs snapshot anterior
     percentiles.py   # grupo (posición, status != "u", minutos ≥ umbral), percentil, n, ICT rank
+    xp.py            # modelo de capitán "xp" (puntos esperados), en sombra
 tests/
   fixtures/          # JSON reales de la API subidos por el usuario (tests sin red)
 config/
@@ -125,6 +128,19 @@ Estado: `chance` = `chance_of_playing_next_round` si hay evento `is_next`, si no
 - El análisis lo hace Claude cuando se le pide, leyendo esos archivos: puntos del C vs el mejor candidato,
   acierto top 1/top 5, *regret* y referencias simples (más poseído, más forma). No hay página ni JSON público.
 
+### Modelo de capitán "xp" (en sombra: no cambia la web ni el modelo actual)
+- `xP = P(min) * (2 + mult*(pts_gol*xG90 + 3*xA90) + pts_CS*exp(-goles_en_contra) + BPS90/30)`, traducción
+  exacta de `vars.py` del usuario (verificada: 1296 valores GW8-16 iguales, salvo redondeo a 3 decimales).
+  - P(min) = minutos de las 3 GW anteriores (data/results) / 270, tope 1; GW sin resultados = 0 minutos.
+  - Tasas por equipo = medias de goles a favor/en contra en partidos terminados; `avg` = media de goles a favor.
+  - goles esperados = Σ gf_eq·ga_rival/avg·(1.1 local | 0.9 fuera); `mult` = eso / max(gf_eq, 0.3).
+  - goles_en_contra = Σ ga_eq·gf_rival/avg·(0.9 local | 1.1 fuera). pts_gol DEF 6/MID 5/FWD 4; pts_CS DEF 4/MID 1/FWD 0.
+- Mismos candidatos que el modelo actual (mismo filtro de titularidad); orden por xP, desempate ownership.
+- Se guarda en el mismo `data/captain_log/gw{N}.json`, clave `xp` (ranking, C/V, `pminGws`). GW8-17
+  reconstruidas desde git (`reconstructed: true`, snapshot del commit que congeló cada log).
+- `make backtest`: por GW y acumulado para ambos modelos: puntos del #1, acierto 5+ y #1 en el top 10% de
+  candidatos (empates a favor). Si el #1 no jugó, cuenta 0: no se usa el resultado para elegir.
+
 ### Front
 - Next.js (App Router) + TypeScript estricto + Recharts. `output: 'export'`, `images.unoptimized = true`,
   `basePath` = `/<repo>` vía env `NEXT_PUBLIC_BASE_PATH` (vacío en local).
@@ -165,6 +181,7 @@ make test-web  # tests del cliente (node --test, lib/*.test.ts)
 make dev       # next dev en localhost:3000
 make build     # next build (export estático a web/out)
 make sql       # resumen de snapshots con DuckDB
+make backtest  # backtest del capitán (actual vs xp), por GW y acumulado
 ```
 
 ## Plan (MVP)

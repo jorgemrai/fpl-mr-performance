@@ -47,14 +47,33 @@ def build_log(cap: dict, table: pl.DataFrame, data_fetched_at: str | None) -> di
     }
 
 
+def load_results(results_dir: Path) -> pl.DataFrame:
+    """Todos los data/results/gw*.parquet en un DataFrame [gw, id, minutes, total_points]."""
+    files = sorted(results_dir.glob("gw*.parquet"))
+    if not files:
+        return pl.DataFrame(schema={"gw": pl.Int32, "id": pl.Int64, "minutes": pl.Int64, "total_points": pl.Int64})
+    return pl.concat([pl.read_parquet(f) for f in files], how="vertical_relaxed")
+
+
 def write_log(
-    cap: dict, table: pl.DataFrame, data_fetched_at: str | None, log_dir: Path, now: datetime | None = None
+    cap: dict,
+    table: pl.DataFrame,
+    data_fetched_at: str | None,
+    log_dir: Path,
+    now: datetime | None = None,
+    xp: dict | None = None,
 ) -> Path | None:
-    """Escribe gw{N}.json si aún no pasó el deadline de la GW objetivo; si pasó, no toca nada."""
+    """Escribe gw{N}.json si aún no pasó el deadline de la GW objetivo; si pasó, no toca nada.
+
+    `xp` = ranking del modelo en sombra (pipeline/metrics/xp.py), guardado junto al actual.
+    """
     now = now or datetime.now(UTC)
     if cap.get("gw") is None or not is_before_deadline(cap.get("deadline"), now):
         return None
     log_dir.mkdir(parents=True, exist_ok=True)
     path = log_dir / f"gw{cap['gw']}.json"
-    path.write_text(json.dumps(build_log(cap, table, data_fetched_at), ensure_ascii=False, separators=(",", ":")))
+    log = build_log(cap, table, data_fetched_at)
+    if xp is not None:
+        log["xp"] = xp
+    path.write_text(json.dumps(log, ensure_ascii=False, separators=(",", ":")))
     return path
