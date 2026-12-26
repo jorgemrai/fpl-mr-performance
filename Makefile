@@ -1,4 +1,4 @@
-.PHONY: install ingest export test test-web dev build sql
+.PHONY: install ingest export test test-web dev build sql backtest backfill-xp
 
 FORCE ?=
 HISTORY ?=
@@ -29,3 +29,12 @@ build:
 # Exploración ad-hoc de snapshots con DuckDB
 sql:
 	uv run python -c "import duckdb; print(duckdb.sql(\"SELECT gw, count(*) n FROM read_parquet('data/snapshots/gw*.parquet', filename=true) GROUP BY gw ORDER BY gw\"))"
+
+# Backtest del capitán (modelo actual vs xp), por GW y acumulado. Solo consola; no se publica.
+backtest:
+	uv run python -m pipeline.backtest
+
+# Reconstruye el xp de GW ya cerradas desde el historial de git (necesita clon completo).
+backfill-xp:
+	git fetch --unshallow origin 2>/dev/null || true
+	uv run python -m pipeline.backfill_xp
