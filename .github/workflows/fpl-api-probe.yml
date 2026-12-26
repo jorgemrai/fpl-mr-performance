@@ -1,0 +1,22 @@
+name: FPL API probe
+
+# Verifica qué expone la API pública de un equipo. Imprime solo estructura (claves y tipos), sin valores:
+# seguro en un repo público. Usa el líder de la clasificación general, no el equipo del owner.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - pipeline/brain/probe.py
+      - .github/workflows/fpl-api-probe.yml
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --frozen
+      - run: uv run python -m pipeline.brain.probe
