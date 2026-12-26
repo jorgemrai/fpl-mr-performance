@@ -32,6 +32,7 @@ pipeline/
     ownership.py     # Δ ownership vs snapshot anterior
     percentiles.py   # grupo (posición, status != "u", minutos ≥ umbral), percentil, n, ICT rank
     xp.py            # modelo de capitán "xp" (puntos esperados), en sombra
+    haul.py          # p_haul: P(10+ puntos) exacta (Poisson/Bernoulli), EXPERIMENTAL, no se publica
 tests/
   fixtures/          # JSON reales de la API subidos por el usuario (tests sin red)
 config/
@@ -149,6 +150,13 @@ Estado: `chance` = `chance_of_playing_next_round` si hay evento `is_next`, si no
 - `xp` = próxima GW · `xp5_m` = Σ xP próximas 5 GW / precio £m (P(min) y chance fijos) · `edge` = xp·(1 − own/100).
 - `players.json` lleva `xp`, `xp5_m`, `edge`; `meta.xpTable` = GW sumadas y GW usadas para P(min).
   Tabla: columnas ordenables marcadas «·exp» con la fórmula en el tooltip.
+
+### p_haul (EXPERIMENTAL, no se exporta ni se muestra hasta que el usuario revise el backtest)
+- Por partido: goles ~ Poisson(mult·xG90), asistencias ~ Poisson(mult·xA90), CS ~ Bernoulli(exp(−goles en contra));
+  puntos = 2 + goles·pts_gol + 3·asist + CS·pts_CS + bonus (supuesto: 0/2/3 por 0/1/2+ goles). Exacto, sin simulación.
+- Doble jornada: convolución de ambos partidos; blank = 0. × P(juega) = P(min)·chance de las métricas xp/xp5_m.
+- `make haul-backtest` (pipeline/haul_backtest.py): GW8→última cerrada con la foto previa a cada deadline;
+  Brier vs tasa base, calibración por tramos y 10+ en el top 10 por p_haul vs top 10 por xP.
 
 ### Front
 - Next.js (App Router) + TypeScript estricto + Recharts. `output: 'export'`, `images.unoptimized = true`,

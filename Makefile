@@ -1,4 +1,4 @@
-.PHONY: install ingest export test test-web dev build sql backtest backfill-xp
+.PHONY: install ingest export test test-web dev build sql backtest backfill-xp haul-backtest
 
 FORCE ?=
 HISTORY ?=
@@ -38,3 +38,8 @@ backtest:
 backfill-xp:
 	git fetch --unshallow origin 2>/dev/null || true
 	uv run python -m pipeline.backfill_xp
+
+# Backtest de p_haul (10+ puntos): Brier, calibración y top 10 vs xP. Reporte para revisión, no se publica.
+haul-backtest:
+	git fetch --unshallow origin 2>/dev/null || true
+	uv run python -m pipeline.haul_backtest
