@@ -11,7 +11,7 @@ from pathlib import Path
 import polars as pl
 import yaml
 
-from pipeline import captain, captain_log
+from pipeline import captain, captain_log, metric_log
 from pipeline.metrics.xp import xp_block, xp_table_metrics
 from pipeline.metrics import METRICS, add_metrics, add_percentiles, min_minutes
 from pipeline.metrics.core import availability_chance, form_last_n
@@ -176,6 +176,7 @@ def run(
     captain_config: Path = captain.CONFIG_PATH,
     log_dir: Path | None = None,
     now: datetime | None = None,
+    metric_log_dir: Path | None = None,
 ) -> tuple[Path, Path]:
     gw = latest_gw(snapshot_dir)
     players = pl.read_parquet(snapshot_dir / f"gw{gw}.parquet")
@@ -233,6 +234,9 @@ def run(
     if next_gw is not None:
         xp = xp_block([c["i"] for c in cap["candidates"]], next_gw, table, fixtures, results)
     logged = captain_log.write_log(cap, table, players["fetched_at"][0], log_dir, now, xp=xp)
+    # Métricas experimentales de tabla congeladas en el deadline (data/metric_log/, no se publica).
+    metric_dir = metric_log_dir if metric_log_dir is not None else snapshot_dir.parent / "metric_log"
+    metric_log.write_metric_log(table, next_gw, deadline, players["fetched_at"][0], xp_info, metric_dir, now)
     print(f"  captain_log: {logged}" if logged else "  captain_log: deadline pasado, registro congelado")
     return players_path, meta_path
 
