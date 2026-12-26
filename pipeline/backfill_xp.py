@@ -35,9 +35,12 @@ def git(*args: str) -> bytes:
     return subprocess.run(["git", "-C", str(ROOT), *args], capture_output=True, check=True).stdout
 
 
-def log_commit(gw: int) -> str:
-    """Último commit que modificó data/captain_log/gw{gw}.json (= el estado congelado en el deadline)."""
-    return git("log", "-1", "--format=%H", "--", f"data/captain_log/gw{gw}.json").decode().strip()
+def log_commit(gw: int, deadline: str) -> str:
+    """Último commit que modificó data/captain_log/gw{gw}.json ANTES del deadline (= estado congelado).
+
+    Commits posteriores (p. ej. el que añadió el bloque xp reconstruido) no cuentan.
+    """
+    return git("log", "-1", f"--before={deadline}", "--format=%H", "--", f"data/captain_log/gw{gw}.json").decode().strip()
 
 
 def snapshot_at(commit: str) -> tuple[pl.DataFrame, pl.DataFrame]:
@@ -68,7 +71,7 @@ def backfill(gws: list[int] | None = None, write: bool = True) -> dict[int, dict
             continue
         if is_before_deadline(log.get("deadline"), datetime.now(UTC)):
             continue  # todavía abierta: el export diario escribe su xp en vivo
-        commit = log_commit(gw)
+        commit = log_commit(gw, log["deadline"])
         players, fixtures = snapshot_at(commit)
         fetched = datetime.fromisoformat(players["fetched_at"][0])
         deadline = datetime.fromisoformat(log["deadline"].replace("Z", "+00:00"))

@@ -168,3 +168,7 @@ td.sel { width: 1%; }
 .best-vs-global { background: var(--surface); border-left: 4px solid var(--link); padding: 8px 12px; border-radius: 0 var(--radius) var(--radius) 0; }
 .my-discards { padding-left: 20px; }
 .my-discards li { margin: 4px 0; }
+
+/* Columnas experimentales */
+.players th.exp button { font-style: italic; }
+.players th.exp { border-bottom-style: dashed; }

@@ -12,7 +12,7 @@ import polars as pl
 import yaml
 
 from pipeline import captain, captain_log
-from pipeline.metrics.xp import xp_block
+from pipeline.metrics.xp import xp_block, xp_table_metrics
 from pipeline.metrics import METRICS, add_metrics, add_percentiles, min_minutes
 from pipeline.metrics.core import availability_chance, form_last_n
 from pipeline.metrics.defcon import defcon_frequency, defcon_thresholds
@@ -118,6 +118,10 @@ def to_records(df: pl.DataFrame, has_previous: bool = False) -> list[dict]:
                 for x in (r["next_matches"] or [])
             ],
         }
+        # Métricas experimentales (pipeline/metrics/xp.py): xP próxima GW, xP/£m 5 GW, ventaja.
+        for key, nd in (("xp", 2), ("xp5_m", 3), ("edge", 2)):
+            if key in r:
+                rec[key] = None if r[key] is None else round(float(r[key]), nd)
         if has_previous:
             rec["ownDelta"] = r["own_delta"]
         if has_form3:
@@ -194,6 +198,9 @@ def run(
     table = build_table(
         players, fixtures, history, stats=stats, next_gw=next_gw, thresholds=thresholds, previous=previous
     )
+    results = captain_log.load_results(snapshot_dir.parent / "results")
+    xp_cols, xp_info = xp_table_metrics(table, fixtures, results, next_gw)
+    table = table.join(xp_cols, on="id", how="left")
     records = to_records(table, has_previous=previous is not None)
     payload = dumps(records)
     if len(payload.encode()) > MAX_BYTES:
@@ -209,6 +216,8 @@ def run(
         "defconThresholds": thresholds,
         "defconThresholdSource": thr_source,
         "radar": {"default": radar["default_axes"], "optional": radar["optional_axes"], "max": radar["max_axes"]},
+        # GW sumadas en xp5_m y GW con resultados usadas para P(min) (métricas experimentales)
+        "xpTable": xp_info,
     }
     meta_path.write_text(dumps(build_meta(players, len(records), history is not None, events, table, extra)))
     print(f"GW{gw}: {len(records)} jugadores → {players_path} ({len(payload) / 1024:.0f} KB)")
@@ -222,7 +231,6 @@ def run(
     # Modelo "xp" en sombra: mismos candidatos, otro orden. No toca captain.json ni la web.
     xp = None
     if next_gw is not None:
-        results = captain_log.load_results(snapshot_dir.parent / "results")
         xp = xp_block([c["i"] for c in cap["candidates"]], next_gw, table, fixtures, results)
     logged = captain_log.write_log(cap, table, players["fetched_at"][0], log_dir, now, xp=xp)
     print(f"  captain_log: {logged}" if logged else "  captain_log: deadline pasado, registro congelado")
