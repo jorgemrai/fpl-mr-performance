@@ -1,0 +1,15 @@
+# Brain: email de decisiones antes de cada deadline (pipeline/brain). Sin datos personales:
+# el equipo y el correo van en secrets de GitHub (ver README, sección "Brain").
+
+# Fichaje: solo se recomienda si gana al menos esto en xP sumado de las próximas 5 GW; si no, "guardar".
+transfer_min_gain: 2.0
+# Desempate: si dos opciones difieren menos que esto en xP, se elige la de menor propiedad (y se dice).
+tie_xp: 0.5
+# Alertas: P(min) por debajo de esto se marca como "pocos minutos".
+low_pmin: 0.6
+# Diferenciales: cuántos mostrar (top por Ventaja fuera de tu equipo).
+differentials: 3
+# Ventanas de envío (horas antes del deadline). Cada email se envía una sola vez por GW.
+send_windows:
+  "24h": [6, 26]   # entre 26 h y 6 h antes
+  "3h": [0, 4]     # entre 4 h y el deadline

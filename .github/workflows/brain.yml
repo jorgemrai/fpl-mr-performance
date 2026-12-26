@@ -1,0 +1,79 @@
+name: Brain (email antes del deadline)
+
+# Cada hora: si faltan ~24 h o ~3 h para el deadline, envía UN email con las decisiones del equipo
+# configurado en los secrets. Sin secrets termina en verde avisando cuáles faltan.
+# Privacidad (repo público): el código nunca imprime el equipo, el entry id ni el correo, y no se suben
+# artifacts con datos personales (solo el HTML del modo prueba, con un equipo ficticio).
+on:
+  schedule:
+    - cron: "41 * * * *"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "auto = enviar si toca · test = HTML con equipo ficticio, sin enviar"
+        type: choice
+        options: [auto, test]
+        default: auto
+
+permissions:
+  contents: read
+
+concurrency:
+  group: brain
+  cancel-in-progress: false
+
+jobs:
+  brain:
+    runs-on: ubuntu-latest
+    env:
+      FPL_ENTRY_ID: ${{ secrets.FPL_ENTRY_ID }}
+      FPL_FREE_TRANSFERS: ${{ secrets.FPL_FREE_TRANSFERS }}
+      SMTP_HOST: ${{ secrets.SMTP_HOST }}
+      SMTP_PORT: ${{ secrets.SMTP_PORT }}
+      SMTP_USER: ${{ secrets.SMTP_USER }}
+      SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+      MAIL_TO: ${{ secrets.MAIL_TO }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --frozen
+
+      # --- modo prueba: equipo ficticio, no envía nada ---
+      - name: Modo prueba (equipo ficticio)
+        if: inputs.mode == 'test'
+        run: uv run python -m pipeline.brain test --out brain_test.html
+      - uses: actions/upload-artifact@v4
+        if: inputs.mode == 'test'
+        with:
+          name: brain-test-html
+          path: brain_test.html
+          retention-days: 3
+
+      # --- modo normal ---
+      - name: ¿Toca enviar?
+        id: plan
+        if: inputs.mode != 'test'
+        run: uv run python -m pipeline.brain plan
+
+      # Sin duplicados: una marca por GW y ventana en la caché de Actions (no en el repo).
+      - name: ¿Ya enviado en esta ventana?
+        id: sent
+        if: steps.plan.outputs.ready == 'true' && steps.plan.outputs.slot != ''
+        uses: actions/cache/restore@v4
+        with:
+          path: .brain-sent
+          key: brain-sent-gw${{ steps.plan.outputs.gw }}-${{ steps.plan.outputs.slot }}
+
+      - name: Enviar email
+        id: send
+        if: steps.plan.outputs.ready == 'true' && steps.plan.outputs.slot != '' && steps.sent.outputs.cache-hit != 'true'
+        run: |
+          uv run python -m pipeline.brain send --slot "${{ steps.plan.outputs.slot }}"
+          mkdir -p .brain-sent && date -u +%FT%TZ > .brain-sent/sent
+
+      - name: Marcar como enviado
+        if: steps.send.outcome == 'success'
+        uses: actions/cache/save@v4
+        with:
+          path: .brain-sent
+          key: brain-sent-gw${{ steps.plan.outputs.gw }}-${{ steps.plan.outputs.slot }}

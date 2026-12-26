@@ -1,4 +1,4 @@
-.PHONY: install ingest export test test-web dev build sql backtest backfill-xp haul-backtest
+.PHONY: install ingest export test test-web dev build sql backtest backfill-xp haul-backtest brain-test
 
 FORCE ?=
 HISTORY ?=
@@ -43,3 +43,7 @@ backfill-xp:
 haul-backtest:
 	git fetch --unshallow origin 2>/dev/null || true
 	uv run python -m pipeline.haul_backtest
+
+# Brain en modo prueba: equipo FICTICIO con los fixtures de tests, genera brain_test.html y no envía nada.
+brain-test:
+	uv run python -m pipeline.brain test --out brain_test.html
