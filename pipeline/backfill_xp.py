@@ -91,8 +91,47 @@ def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--gw", type=int, nargs="*", help="GW concretas (por defecto, las que no tienen xp)")
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--metrics", action="store_true", help="reconstruir data/metric_log (xp, xp5_m, edge)")
     args = ap.parse_args(argv)
-    backfill(args.gw, write=not args.dry_run)
+    if args.metrics:
+        backfill_metric_logs(args.gw, write=not args.dry_run)
+    else:
+        backfill(args.gw, write=not args.dry_run)
+
+
+
+def backfill_metric_logs(gws: list[int] | None = None, write: bool = True) -> dict[int, pl.DataFrame]:
+    """Reconstruye data/metric_log/gw{N}.parquet de GW cerradas con la foto previa a su deadline.
+
+    Usa los mismos captain_log para saber qué GW y qué deadline; solo resultados de GW anteriores.
+    """
+    from pipeline.metric_log import build_metric_log
+    from pipeline.metrics.xp import xp_table_metrics
+
+    results = load_results()
+    metric_dir = ROOT / "data" / "metric_log"
+    out = {}
+    for path in sorted(LOG_DIR.glob("gw*.json"), key=lambda p: int(p.stem[2:])):
+        log = json.loads(path.read_text())
+        gw = log["gw"]
+        target = metric_dir / f"gw{gw}.parquet"
+        if (gws and gw not in gws) or log.get("partial") or (target.exists() and not gws):
+            continue
+        if is_before_deadline(log.get("deadline"), datetime.now(UTC)):
+            continue  # todavía abierta: el export diario la escribe en vivo
+        snap, fixtures = snapshot_at(log_commit(gw, log["deadline"]))
+        fetched = snap["fetched_at"][0]
+        if datetime.fromisoformat(fetched) >= datetime.fromisoformat(log["deadline"].replace("Z", "+00:00")):
+            raise SystemExit(f"GW{gw}: la foto es posterior al deadline")
+        table = snap.with_columns(price=pl.col("now_cost") / 10, own=pl.col("selected_by_percent").cast(pl.Float64, strict=False))
+        cols, info = xp_table_metrics(table, fixtures, results.filter(pl.col("gw") < gw), gw)
+        df = build_metric_log(table.join(cols, on="id", how="left"), gw, log["deadline"], fetched, info, reconstructed=True)
+        out[gw] = df
+        if write:
+            metric_dir.mkdir(parents=True, exist_ok=True)
+            df.write_parquet(target)
+        print(f"GW{gw}: metric_log {df.height} jugadores (P(min) con GW {info['pminGws']})")
+    return out
 
 
 if __name__ == "__main__":

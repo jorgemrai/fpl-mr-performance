@@ -42,6 +42,7 @@ config/
 data/snapshots/      # gw{N}.parquet, gw{N}.{fixtures,events,stats,history}.parquet, gw{N}.game_config.json
 data/captain_log/    # gw{N}.json: ranking del capitán tal como estaba antes del deadline (no se despliega)
 data/results/        # gw{N}.parquet: puntos reales por jugador de cada GW terminada (event/{N}/live)
+data/metric_log/     # gw{N}.parquet: xp, xp5_m, edge (+ precio, ownership) congelados en el deadline
 web/
   styles/theme.css   # ÚNICO sitio con colores (variables CSS)
   app/               # page.tsx (tabla), compare/page.tsx (radar), captain/page.tsx
@@ -150,6 +151,9 @@ Estado: `chance` = `chance_of_playing_next_round` si hay evento `is_next`, si no
 - `xp` = próxima GW · `xp5_m` = Σ xP próximas 5 GW / precio £m (P(min) y chance fijos) · `edge` = xp·(1 − own/100).
 - `players.json` lleva `xp`, `xp5_m`, `edge`; `meta.xpTable` = GW sumadas y GW usadas para P(min).
   Tabla: columnas ordenables marcadas «·exp» con la fórmula en el tooltip.
+- Se congelan para backtesting en `data/metric_log/gw{N}.parquet` (`pipeline/metric_log.py`): se reescribe hasta el
+  deadline de la GW N y luego no se toca. GW8-17 reconstruidas desde git (`backfill_xp --metrics`, `reconstructed`).
+  xp5_m solo se puede evaluar cuando haya resultados de las 5 GW de su horizonte (`horizon_gws`).
 
 ### p_haul (EXPERIMENTAL, no se exporta ni se muestra hasta que el usuario revise el backtest)
 - Por partido: goles ~ Poisson(mult·xG90), asistencias ~ Poisson(mult·xA90), CS ~ Bernoulli(exp(−goles en contra));
