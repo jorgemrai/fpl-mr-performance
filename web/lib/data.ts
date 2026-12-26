@@ -52,6 +52,10 @@ export interface Player {
   status: string;
   /** Fecha de nacimiento YYYY-MM-DD (null si la FPL no la publica). */
   born: string | null;
+  /** Experimentales (pipeline/metrics/xp.py). Porteros y sin datos: null. */
+  xp: number | null;
+  xp5_m: number | null;
+  edge: number | null;
   news: string | null;
   /** Probabilidad de jugar (next_round si hay próxima GW, si no this_round). null = sin alerta. */
   chance: number | null;
@@ -84,6 +88,8 @@ export interface Meta {
   prevSnapshotGw: number | null;
   defconThresholds: Partial<Record<Position, number>>;
   radar: { default: Metric[]; optional: Metric[]; max: number };
+  /** GW sumadas en xp5_m y GW con resultados usadas para P(min). */
+  xpTable?: { gws: number[]; pminGws: number[] };
 }
 
 export interface CaptainFixture {
@@ -159,6 +165,9 @@ function normalizePlayer(p: Partial<Player> & Pick<Player, "id" | "name">): Play
     min: 0,
     status: "a",
     born: null,
+    xp: null,
+    xp5_m: null,
+    edge: null,
     news: null,
     chance: null,
     p: null,

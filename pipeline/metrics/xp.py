@@ -145,3 +145,142 @@ def xp_block(ids: list[int], target_gw: int, players: pl.DataFrame, fixtures: pl
     target = {r["id"]: by_team.get(r["team"], []) for r in scored.select("id", "team").iter_rows(named=True)}
     have = sorted(set(past["gw"].to_list()) & set(pmin_gws(target_gw)))
     return xp_log_section(scored, target, have)
+
+
+# ---------------------------------------------------------------------------------------------
+# Métricas de tabla (experimentales): xP de la próxima GW, xP por £m en 5 GW y "ventaja".
+# Reutilizan las tasas de goles y la fórmula de arriba; NO cambian el modelo "xp-v1" del captain_log.
+# Diferencias con xp-v1 (a propósito):
+#   - P(min) = minutos en las últimas 3 GW CON resultados / (90 · nº de esas GW), tope 1 (una GW sin
+#     resultados no cuenta como 0 minutos; sin ninguna GW con resultados → null).
+#   - × chance_of_playing_next_round/100 (null = 1); status distinto de "a"/"d" → 0. Porteros → null.
+#   - Doble jornada: se suma partido a partido (2 pts de aparición y portería a cero por partido).
+# ---------------------------------------------------------------------------------------------
+
+HORIZON_GWS = 5
+AVAILABLE_STATUSES = ("a", "d")
+
+
+def match_goal_expectations(fixtures: pl.DataFrame, gws: list[int]) -> pl.DataFrame:
+    """Una fila por (equipo, partido) en `gws`: [team, gw, lam_for, lam_against, mult] del partido."""
+    rates, avg = team_goal_rates(fixtures)
+    schema = {"team": pl.Int64, "gw": pl.Int64, "lam_for": pl.Float64, "lam_against": pl.Float64, "mult": pl.Float64}
+    if not avg:
+        return pl.DataFrame(schema=schema)
+    up = fixtures.filter(pl.col("event").is_in(gws))
+    matches = pl.concat(
+        [
+            up.select(team="team_h", opp="team_a", gw="event", home=pl.lit(True)),
+            up.select(team="team_a", opp="team_h", gw="event", home=pl.lit(False)),
+        ]
+    )
+    own = rates.rename({"gf": "gf_t", "ga": "ga_t"})
+    opp = rates.rename({"team": "opp", "gf": "gf_o", "ga": "ga_o"})
+    for_factor = pl.when(pl.col("home")).then(HOME_BOOST).otherwise(AWAY_FACTOR)
+    against_factor = pl.when(pl.col("home")).then(AWAY_FACTOR).otherwise(HOME_BOOST)
+    return (
+        matches.join(own, on="team", how="inner")
+        .join(opp, on="opp", how="inner")
+        .with_columns(
+            lam_for=pl.col("gf_t") * pl.col("ga_o") / avg * for_factor,
+            lam_against=pl.col("ga_t") * pl.col("gf_o") / avg * against_factor,
+        )
+        .with_columns(mult=pl.col("lam_for") / pl.max_horizontal(pl.col("gf_t"), pl.lit(MULT_FLOOR)))
+        .select(pl.col("team").cast(pl.Int64), pl.col("gw").cast(pl.Int64), "lam_for", "lam_against", "mult")
+    )
+
+
+def recent_result_gws(results: pl.DataFrame, target_gw: int, n: int = PMIN_GWS) -> list[int]:
+    """Las últimas n GW anteriores a la objetivo que TIENEN resultados."""
+    return sorted(g for g in set(results["gw"].to_list()) if g < target_gw)[-n:]
+
+
+def pmin_recent(results: pl.DataFrame, target_gw: int, n: int = PMIN_GWS) -> tuple[pl.DataFrame, list[int]]:
+    """[id, pmin]: minutos en las últimas n GW con resultados / (90 · nº de esas GW), tope 1.
+
+    Un jugador sin fila en una de esas GW cuenta 0 minutos en ella. Sin GW con resultados → vacío (null).
+    """
+    gws = recent_result_gws(results, target_gw, n)
+    if not gws:
+        return pl.DataFrame(schema={"id": pl.Int64, "pmin": pl.Float64}), gws
+    out = (
+        results.filter(pl.col("gw").is_in(gws))
+        .group_by("id")
+        .agg(pmin=(pl.col("minutes").fill_null(0).sum() / (90 * len(gws))).clip(0, 1))
+        .with_columns(pl.col("id").cast(pl.Int64))
+    )
+    return out, gws
+
+
+def availability_expr() -> pl.Expr:
+    """chance_of_playing_next_round/100 (null = 1) si status es "a" o "d"; si no, 0."""
+    chance = pl.col("chance_of_playing_next_round").cast(pl.Float64).fill_null(100) / 100
+    return pl.when(pl.col("status").is_in(AVAILABLE_STATUSES)).then(chance).otherwise(0.0)
+
+
+def _window_sums(matches: pl.DataFrame, gws: list[int], prefix: str) -> pl.DataFrame:
+    """Por equipo: nº de partidos, Σ mult y Σ exp(-goles en contra) en `gws` (las piezas que varían por partido)."""
+    return (
+        matches.filter(pl.col("gw").is_in(gws))
+        .group_by("team")
+        .agg(
+            pl.len().cast(pl.Float64).alias(f"{prefix}_n"),
+            pl.col("mult").sum().alias(f"{prefix}_mult"),
+            (-pl.col("lam_against")).exp().sum().alias(f"{prefix}_cs"),
+        )
+    )
+
+
+def _xp_sum_expr(prefix: str) -> pl.Expr:
+    """Σ por partido de pmin·avail·(2 + mult·(gol·xG90 + 3·xA90) + CS·exp(-gc) + BPS90/30)."""
+    n90 = pl.when(pl.col("minutes") > 0).then(pl.col("minutes") / 90)
+    attack = pl.col("_goal") * pl.col("expected_goals") / n90 + 3 * pl.col("expected_assists") / n90
+    bps = pl.col("bps") / n90 / 30
+    n, mult, cs = (pl.col(f"{prefix}_{k}").fill_null(0) for k in ("n", "mult", "cs"))  # blank → 0 partidos
+    total = pl.col("pmin") * pl.col("_avail") * (n * (2 + bps) + mult * attack + pl.col("_cs_pts") * cs)
+    return (
+        pl.when(pl.col("position") == "GKP")
+        .then(None)
+        .when(pl.col("_avail") == 0)
+        .then(0.0)  # lesionado / sancionado / no disponible
+        .otherwise(total)
+    )
+
+
+def xp_table_metrics(
+    players: pl.DataFrame,
+    fixtures: pl.DataFrame,
+    results: pl.DataFrame,
+    next_gw: int | None,
+    horizon: int = HORIZON_GWS,
+) -> tuple[pl.DataFrame, dict]:
+    """→ ([id, xp, xp5_m, edge], info). `players` necesita: id, team, position, status,
+    chance_of_playing_next_round, minutes, expected_goals, expected_assists, bps, price y own.
+
+    xp    = xP de la próxima GW (0 si su equipo no juega).
+    xp5_m = Σ xP de las próximas `horizon` GW / precio en £m (P(min) y chance fijos en las 5 GW).
+    edge  = xp × (1 − ownership/100).
+    """
+    empty = players.select("id", xp=pl.lit(None, pl.Float64), xp5_m=pl.lit(None, pl.Float64), edge=pl.lit(None, pl.Float64))
+    if next_gw is None:
+        return empty, {"gws": [], "pminGws": []}
+    gws = list(range(next_gw, next_gw + horizon))
+    matches = match_goal_expectations(fixtures, gws)
+    pmin, pmin_gws_used = pmin_recent(results.filter(pl.col("gw") < next_gw), next_gw)
+    df = (
+        players.with_columns(pl.col("expected_goals", "expected_assists").cast(pl.Float64, strict=False))
+        .join(pmin, on="id", how="left")
+        .join(_window_sums(matches, [next_gw], "w1"), on="team", how="left")
+        .join(_window_sums(matches, gws, "w5"), on="team", how="left")
+        .with_columns(
+            _goal=pl.col("position").replace_strict(GOAL_PTS, default=None, return_dtype=pl.Float64),
+            _cs_pts=pl.col("position").replace_strict(CS_PTS, default=0, return_dtype=pl.Float64),
+            _avail=availability_expr(),
+        )
+        .with_columns(xp=_xp_sum_expr("w1"), _xp5=_xp_sum_expr("w5"))
+        .with_columns(
+            xp5_m=pl.when(pl.col("price") > 0).then(pl.col("_xp5") / pl.col("price")),
+            edge=pl.col("xp") * (1 - pl.col("own").cast(pl.Float64) / 100),
+        )
+    )
+    return df.select("id", "xp", "xp5_m", "edge"), {"gws": gws, "pminGws": pmin_gws_used}

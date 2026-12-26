@@ -15,7 +15,32 @@ import {
 import { ageAt, isU23, onePerClub, referenceDeadline, U23_MAX_AGE } from "@/lib/age";
 import { fmtDefconFreq, fmtDelta, fmtMetric, fmtPrice, pctTitle } from "@/lib/format";
 
-type SortKey = "name" | "team" | "pos" | "age" | "status" | "price" | "pts" | "min" | Metric;
+type ExpKey = "xp" | "xp5_m" | "edge";
+type SortKey = "name" | "team" | "pos" | "age" | "status" | "price" | "pts" | "min" | ExpKey | Metric;
+
+/** Columnas experimentales: fórmula en el tooltip (pipeline/metrics/xp.py). */
+const EXP_COLUMNS: { key: ExpKey; label: string; digits: number; formula: string }[] = [
+  {
+    key: "xp",
+    label: "xP",
+    digits: 2,
+    formula:
+      "xP próxima GW = P(min) × chance × Σ partidos [2 + mult·(pts_gol·xG90 + 3·xA90) + pts_CS·e^(−goles en contra) + BPS90/30]. " +
+      "P(min) = minutos en las últimas 3 GW con resultados / (90 × nº GW), máx. 1. chance = probabilidad de jugar/100 (sin aviso = 1); lesionado/sancionado = 0. Blank = 0.",
+  },
+  {
+    key: "xp5_m",
+    label: "xP/£m 5GW",
+    digits: 2,
+    formula: "Suma del xP de las próximas 5 GW / precio en £m. P(min) y chance fijos en las 5 GW; blank = 0; doble jornada suma ambos partidos.",
+  },
+  {
+    key: "edge",
+    label: "Ventaja",
+    digits: 2,
+    formula: "xP de la próxima GW × (1 − ownership/100): puntos esperados que no tiene la mayoría.",
+  },
+];
 const MAX_COMPARE = 4;
 const STATUS_ORDER: Record<string, number> = { a: 0, d: 1, s: 2, i: 3, n: 4, u: 5 };
 
@@ -25,6 +50,10 @@ function sortValue(p: Player, key: SortKey, ref: Date): string | number | null {
   switch (key) {
     case "age":
       return ageAt(p.born, ref);
+    case "xp":
+    case "xp5_m":
+    case "edge":
+      return p[key];
     case "name":
     case "team":
     case "pos":
@@ -162,6 +191,7 @@ export default function PlayerTable({ players, meta }: { players: Player[]; meta
         para ver su percentil y el tamaño del grupo (n). Edad al {refLabel}.
         {u23Only && " Los jugadores sin fecha de nacimiento en la FPL no aparecen en el filtro U23."}
         {perClub && " Uno por club: el mejor de cada equipo según la columna por la que ordenas."}
+        {" "}Columnas «·exp»: métricas experimentales (xP, xP/£m 5GW, Ventaja); la fórmula está en su tooltip.
       </p>
       <div className="table-wrap">
         <table className="players">
@@ -182,6 +212,9 @@ export default function PlayerTable({ players, meta }: { players: Player[]; meta
               <Th k="own" label="Ownership" num title={OWNERSHIP_HINT} />
               <Th k="ict" label="ICT" num title="Puesto por ICT dentro de su posición (grupo con minutos suficientes)" />
               <Th k="ease" label="Rival (próx. 3)" title="Dificultad oficial FPL: 1 fácil – 5 difícil. Ordena por facilidad media" />
+              {EXP_COLUMNS.map((c) => (
+                <Th key={c.key} k={c.key} label={`${c.label} ·exp`} num className="exp" title={`Experimental. ${c.formula}`} />
+              ))}
             </tr>
           </thead>
           <tbody>
@@ -228,6 +261,11 @@ export default function PlayerTable({ players, meta }: { players: Player[]; meta
                   <td title={pctTitle(p, "ease", small)}>
                     <RivalChips p={p} />
                   </td>
+                  {EXP_COLUMNS.map((c) => (
+                    <td key={c.key} className="num exp" title={`Experimental. ${c.formula}`}>
+                      {p[c.key] === null ? "—" : p[c.key]!.toFixed(c.digits)}
+                    </td>
+                  ))}
                 </tr>
               );
             })}

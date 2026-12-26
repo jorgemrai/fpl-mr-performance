@@ -141,6 +141,15 @@ Estado: `chance` = `chance_of_playing_next_round` si hay evento `is_next`, si no
 - `make backtest`: por GW y acumulado para ambos modelos: puntos del #1, acierto 5+ y #1 en el top 10% de
   candidatos (empates a favor). Si el #1 no jugó, cuenta 0: no se usa el resultado para elegir.
 
+### Métricas experimentales de tabla (xp, xp5_m, edge) — `xp_table_metrics` en `metrics/xp.py`
+- Reutilizan tasas de goles y fórmula del xp-v1 **sin cambiarlo** (ni el captain_log). Jugadores de campo; porteros null.
+- P(min) = minutos en las últimas 3 GW **con resultados** / (90 · nº de esas GW), tope 1 (sin ninguna → null).
+- × `chance_of_playing_next_round`/100 (null = 1); status distinto de "a"/"d" → 0.
+- Doble jornada: suma partido a partido (aparición y CS por partido). Blank = 0.
+- `xp` = próxima GW · `xp5_m` = Σ xP próximas 5 GW / precio £m (P(min) y chance fijos) · `edge` = xp·(1 − own/100).
+- `players.json` lleva `xp`, `xp5_m`, `edge`; `meta.xpTable` = GW sumadas y GW usadas para P(min).
+  Tabla: columnas ordenables marcadas «·exp» con la fórmula en el tooltip.
+
 ### Front
 - Next.js (App Router) + TypeScript estricto + Recharts. `output: 'export'`, `images.unoptimized = true`,
   `basePath` = `/<repo>` vía env `NEXT_PUBLIC_BASE_PATH` (vacío en local).
