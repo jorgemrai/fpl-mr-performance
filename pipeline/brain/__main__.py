@@ -105,6 +105,7 @@ def build_email(bootstrap, fixtures_json, team: TeamState, results, cfg, now: da
         "preliminary": not previous_gw_finished(bootstrap["events"]),
         "scoreboard": scoreboard(),
         "notes": notes_for(team),
+        "transfer_mode": cfg.get("transfer_mode", "xi"),
     }
     return render(d, players, team, ctx)
 

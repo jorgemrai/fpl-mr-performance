@@ -176,6 +176,109 @@ def test_transfer_respects_bank_and_club_limit_and_threshold():
     assert nofree.in_id is None and "hits" in nofree.reason
 
 
+# ---------------------------------------- ganancia del fichaje: modo "xi" (once) vs "player"
+# Plantilla de prueba (xp5 = 5·xp): POR 15/10 · DEF 15, 15.5, 16, 16.5, 17 · MED 20, 22.5, 25, 27.5, 30 ·
+# DEL 25, 30, 35. Mejor once por xp5: 3-4-3; banca = POR 2, DEF 10, DEF 11, MED 20.
+
+
+def _xi_gain(pl_, squad, out_id, in_id, bw=0.15):
+    """Ganancia esperada en modo xi calculada a mano con best_xi/bench_value."""
+    _, bench_b, _, xi_b = dc.best_xi(pl_, squad, key="xp5")
+    new = [in_id if i == out_id else i for i in squad]
+    _, bench_a, _, xi_a = dc.best_xi(pl_, new, key="xp5")
+    return (xi_a - xi_b) + bw * (dc.bench_value(pl_, bench_a, "xp5") - dc.bench_value(pl_, bench_b, "xp5"))
+
+
+def test_case_a_bench_swap_counts_only_bench_weight():
+    """Un DEF que entra pero no llega al once (sustituye a un DEF de banca): gain = 0.15 · delta de banca."""
+    pl_ = squad_players()
+    squad = list(pl_)
+    pl_[90] = P(90, "DEF", "Nn", 3.15, price=5.0)  # xp5 15.75: no supera a los 3 DEF titulares (16, 16.5, 17)
+    selling = {i: pl_[i]["price"] for i in squad}
+    t = dc.best_transfer(pl_, squad, bank=0.0, selling=selling, free_transfers=1, min_gain=0.0, tie_xp=0.0, mode="xi")
+    assert (t.out_id, t.in_id) == (10, 90)  # sale el peor DEF de la banca
+    assert t.gain_player == pytest.approx(15.75 - 15.0)
+    assert t.gain == pytest.approx(0.15 * (15.75 - 15.0))
+    assert t.gain < t.gain_player / 5
+    xi, *_ = dc.best_xi(pl_, [90 if i == 10 else i for i in squad], key="xp5")
+    assert 90 not in xi
+
+
+def test_case_b_swap_into_the_xi_gains_the_xi_difference():
+    """Un MED que sí entra al once: gain = delta del once (+ 0.15 · delta de banca)."""
+    pl_ = squad_players()
+    squad = list(pl_)
+    pl_[99] = P(99, "MID", "Nn", 7.0, price=5.0)  # xp5 35: entra al once
+    selling = {i: pl_[i]["price"] for i in squad}
+    t = dc.best_transfer(pl_, squad, bank=0.0, selling=selling, free_transfers=1, min_gain=0.0, tie_xp=0.0, mode="xi")
+    assert t.in_id == 99 and t.out_id == 20  # vender al MED de banca deja al antiguo 4.º MED en la banca
+    assert t.gain == pytest.approx(_xi_gain(pl_, squad, 20, 99))
+    assert t.gain == pytest.approx((35 - 22.5) + 0.15 * (22.5 - 20))  # +12.5 en el once, +2.5 en la banca
+    assert t.gain_player == pytest.approx(35 - 20)
+    xi, *_ = dc.best_xi(pl_, [99 if i == 20 else i for i in squad], key="xp5")
+    assert 99 in xi
+
+
+def test_case_c_player_mode_reproduces_current_results():
+    """mode="player": misma elección y gain = xp5(entra) − xp5(sale), como antes."""
+    pl_ = squad_players()
+    squad = list(pl_)
+    pl_[90] = P(90, "MID", "Ex", 9.0, price=9.0)
+    pl_[91] = P(91, "MID", "Ey", 8.0, price=5.0)
+    pl_[92] = P(92, "MID", "Zz", 6.5, price=5.0)
+    pl_[20]["team"], pl_[24]["team"] = "Wq", "Vq"
+    for i in (10, 11, 12):
+        pl_[i]["team"] = "Ey"
+    selling = {i: pl_[i]["price"] for i in squad}
+    t = dc.best_transfer(pl_, squad, bank=0.5, selling=selling, free_transfers=1, min_gain=2.0, tie_xp=0.5, mode="player")
+    assert (t.out_id, t.in_id) == (20, 92)
+    assert t.gain == t.gain_player == pytest.approx((6.5 - 4.0) * 5)
+    keep = dc.best_transfer(pl_, squad, bank=0.5, selling=selling, free_transfers=1, min_gain=99, tie_xp=0.5, mode="player")
+    assert keep.reason == f"El mejor cambio solo gana {keep.gain:.1f} xP en 5 GW (umbral 99)."
+    keep_xi = dc.best_transfer(pl_, squad, bank=0.5, selling=selling, free_transfers=1, min_gain=99, tie_xp=0.5, mode="xi")
+    assert keep_xi.reason == f"El mejor cambio solo gana {keep_xi.gain:.1f} xP en el once a 5 GW (umbral 99)."
+    assert keep_xi.gain_player != 0.0
+
+
+def test_case_d_goalkeeper_xp5_fallback_and_bench_includes_gk():
+    """Porteros con xp5 = None: valen 5 · xp (no 0); la banca incluye al portero suplente."""
+    pl_ = squad_players()
+    pl_[1]["xp5"] = pl_[2]["xp5"] = None
+    assert dc.value(pl_[1], "xp5") == pytest.approx(15.0) and dc.value(pl_[2], "xp5") == pytest.approx(10.0)
+    assert dc.value(pl_[1]) == pytest.approx(3.0)  # key por defecto sin cambios
+    xi, bench, formation, total = dc.best_xi(pl_, list(pl_), key="xp5")
+    assert xi[0] == 1 and bench[0] == 2
+    assert dc.bench_value(pl_, bench, "xp5") == pytest.approx(10.0 + 15.0 + 15.5 + 20.0)
+    assert total == pytest.approx(15.0 + 17 + 16.5 + 16 + 30 + 27.5 + 25 + 22.5 + 35 + 30 + 25)
+    pl_[2]["xp"] = None  # sin xp tampoco: 0, sin explotar
+    assert dc.value(pl_[2], "xp5") == 0.0
+    t = dc.best_transfer(pl_, list(pl_), bank=0.0, selling={i: 5.0 for i in pl_}, free_transfers=1, min_gain=0, tie_xp=0)
+    assert t.out_id is None or pl_[t.out_id]["position"] != "GKP"
+
+
+def test_unknown_transfer_mode_fails_loudly():
+    pl_ = squad_players()
+    with pytest.raises(ValueError, match="transfer_mode"):
+        dc.best_transfer(pl_, list(pl_), bank=0, selling={}, free_transfers=1, min_gain=0, tie_xp=0, mode="once")
+
+
+def test_decide_uses_config_mode_and_render_shows_both_gains():
+    from pipeline.brain.render import transfer_text
+
+    pl_ = squad_players()
+    squad = list(pl_)
+    pl_[99] = P(99, "MID", "Nn", 7.0, price=5.0)
+    team = tm.TeamState(squad=squad, bank=0.0, free_transfers=1, free_transfers_source="calculado",
+                        selling={i: 5.0 for i in squad}, chips_available=[], last_gw=6)
+    d = dc.decide(pl_, team, CFG | {"transfer_mode": "xi", "transfer_min_gain": 0.0})
+    _, detail = transfer_text(d, pl_, "xi")
+    assert "xP en el once" in detail and "por jugador" in detail
+    assert f"{d.transfer.gain:+.1f}" in detail and f"{d.transfer.gain_player:+.1f}" in detail
+    d2 = dc.decide(pl_, team, CFG | {"transfer_mode": "player", "transfer_min_gain": 0.0})
+    _, detail2 = transfer_text(d2, pl_, "player")
+    assert "xP en 5 GW" in detail2 and d2.transfer.gain == d2.transfer.gain_player
+
+
 def test_alerts_and_differentials():
     pl_ = squad_players()
     pl_[31].update(status="d", chance=50, news="Knock")

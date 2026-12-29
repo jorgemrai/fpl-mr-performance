@@ -1,9 +1,16 @@
 # Brain: email de decisiones antes de cada deadline (pipeline/brain). Sin datos personales:
 # el equipo y el correo van en secrets de GitHub (ver README, sección "Brain").
 
-# Fichaje: solo se recomienda si gana al menos esto en xP sumado de las próximas 5 GW; si no, "guardar".
+# Fichaje: cómo se mide la ganancia de un cambio 1x1 (xP sumado de las próximas 5 GW).
+#   xi     = cuánto mejora el xP del MEJOR ONCE (+ bench_weight · cambio de la banca); un cambio de banca apenas suma.
+#   player = xp5(entra) − xp5(sale), sin mirar si llega al once (criterio anterior).
+transfer_mode: xi   # xi | player
+bench_weight: 0.15  # peso de la banca en modo xi
+# Solo se recomienda si gana al menos esto; si no, "guardar".
+# revisar: en modo xi las ganancias son menores que en modo player
 transfer_min_gain: 2.0
 # Desempate: si dos opciones difieren menos que esto en xP, se elige la de menor propiedad (y se dice).
+# revisar: en modo xi las ganancias son menores que en modo player
 tie_xp: 0.5
 # Alertas: P(min) por debajo de esto se marca como "pocos minutos".
 low_pmin: 0.6

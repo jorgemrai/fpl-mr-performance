@@ -171,8 +171,15 @@ Estado: `chance` = `chance_of_playing_next_round` si hay evento `is_next`, si no
   se **calculan** (FT: +1 por GW, tope 5, Wildcard/Free Hit no gastan; venta: compra + mitad de la subida) y los
   FT se pueden fijar con el secret `FPL_FREE_TRANSFERS`.
 - Decisiones (puras, `decide.py`): XI válido (1 POR, 3-5 DEF, 2-5 MED, 1-3 DEL) por xP, banca (POR + resto por
-  xP), C/V por xP; fichaje 1x1 por ganancia de xP a 5 GW con banco y máx. 3 por club, "guardar" si no llega a
-  `transfer_min_gain`; sin hits. Desempate: diferencia < `tie_xp` → menor propiedad, y se dice. Chips: solo informa.
+  xP), C/V por xP. Fichaje 1x1 (banco, máx. 3 por club, status a/d, misma posición, sin porteros, sin hits) con
+  dos criterios de ganancia (`config/brain.yml: transfer_mode`):
+  - `xi` (por defecto): `gain = (xP5 del mejor once después − antes) + bench_weight · (xP5 banca después − antes)`,
+    con `best_xi(..., key="xp5")` y `bench_weight` 0.15. Un cambio que no llega al once apenas suma.
+    Porteros con xp5 null → 5 · xP simplificado de portero.
+  - `player`: `gain = xp5(entra) − xp5(sale)` (criterio anterior).
+  Siempre se guarda y se muestra `gain_player` para comparar ("+1.1 xP en el once (+8.4 xP por jugador)").
+  "Guardar" si no llega a `transfer_min_gain`. Desempate: diferencia < `tie_xp` → menor propiedad, y se dice.
+  Chips: solo informa.
   Porteros: xP simplificado (aparición + 4·P(CS)).
 - **Privacidad (repo público):** secrets `FPL_ENTRY_ID`, `SMTP_*`, `MAIL_TO`; nunca se imprime el equipo, el id
   ni el correo; errores sin URLs; el único artifact es el HTML del modo prueba con un equipo ficticio.
