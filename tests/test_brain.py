@@ -256,6 +256,12 @@ def test_case_d_goalkeeper_xp5_fallback_and_bench_includes_gk():
     assert t.out_id is None or pl_[t.out_id]["position"] != "GKP"
 
 
+def test_unknown_transfer_mode_fails_loudly():
+    pl_ = squad_players()
+    with pytest.raises(ValueError, match="transfer_mode"):
+        dc.best_transfer(pl_, list(pl_), bank=0, selling={}, free_transfers=1, min_gain=0, tie_xp=0, mode="once")
+
+
 def test_decide_uses_config_mode_and_render_shows_both_gains():
     from pipeline.brain.render import transfer_text
 

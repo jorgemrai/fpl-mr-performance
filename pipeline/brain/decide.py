@@ -15,6 +15,7 @@ import polars as pl
 POSITIONS = ("GKP", "DEF", "MID", "FWD")
 FORMATION_LIMITS = {"DEF": (3, 5), "MID": (2, 5), "FWD": (1, 3)}
 MAX_PER_CLUB = 3
+TRANSFER_MODES = ("xi", "player")
 
 
 @dataclass
@@ -125,6 +126,8 @@ def transfer_options(
       Un cambio que no entra al once apenas suma (solo vía bench_weight).
     Cada opción guarda también gain_player (= criterio "player") para comparar.
     """
+    if mode not in TRANSFER_MODES:
+        raise ValueError(f"transfer_mode desconocido: {mode!r} (usa {' | '.join(TRANSFER_MODES)})")
     clubs = club_counts(players, squad)
     if mode == "xi":  # "antes", una sola vez
         _, bench_b, _, xi_b = best_xi(players, squad, key="xp5")
