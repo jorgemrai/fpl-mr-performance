@@ -1,6 +1,13 @@
 # Brain: email de decisiones antes de cada deadline (pipeline/brain). Sin datos personales:
 # el equipo y el correo van en secrets de GitHub (ver README, sección "Brain").
 
+# Cómo se mide la ganancia de un fichaje (xP sumado de las próximas 5 GW):
+#   xi     = cambio del mejor once + bench_weight · cambio de la banca
+#   player = xP del que entra − xP del que sale, aunque ninguno sea titular
+transfer_mode: xi   # xi | player
+# Peso de la banca en modo xi (arbitrario, sin calibrar).
+bench_weight: 0.15
+# transfer_min_gain y tie_xp: revisar: en modo xi las ganancias son menores que en modo player.
 # Fichaje: solo se recomienda si gana al menos esto en xP sumado de las próximas 5 GW; si no, "guardar".
 transfer_min_gain: 2.0
 # Desempate: si dos opciones difieren menos que esto en xP, se elige la de menor propiedad (y se dice).

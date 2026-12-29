@@ -171,9 +171,14 @@ Estado: `chance` = `chance_of_playing_next_round` si hay evento `is_next`, si no
   se **calculan** (FT: +1 por GW, tope 5, Wildcard/Free Hit no gastan; venta: compra + mitad de la subida) y los
   FT se pueden fijar con el secret `FPL_FREE_TRANSFERS`.
 - Decisiones (puras, `decide.py`): XI válido (1 POR, 3-5 DEF, 2-5 MED, 1-3 DEL) por xP, banca (POR + resto por
-  xP), C/V por xP; fichaje 1x1 por ganancia de xP a 5 GW con banco y máx. 3 por club, "guardar" si no llega a
+  xP), C/V por xP; fichaje 1x1 por ganancia de xP a 5 GW (`xp5`) con banco y máx. 3 por club, "guardar" si no llega a
   `transfer_min_gain`; sin hits. Desempate: diferencia < `tie_xp` → menor propiedad, y se dice. Chips: solo informa.
-  Porteros: xP simplificado (aparición + 4·P(CS)).
+  Porteros: xP simplificado (aparición + 4·P(CS)); a 5 GW, 5 × ese valor (su xp5 es null).
+- Ganancia del fichaje, según `transfer_mode` en `config/brain.yml`:
+  - `xi` (por defecto): `(XI_después − XI_antes) + bench_weight·(banca_después − banca_antes)`, con el mejor XI por
+    `xp5` antes y después del cambio y la banca con portero suplente (`bench_weight` 0.15, arbitrario).
+  - `player`: `xp5(entra) − xp5(sale)`, sin mirar el once (un cambio de banca parece valer lo mismo que uno de titular).
+  - `Transfer` guarda siempre `gain` (la del modo) y `gain_player`; en modo `xi` el email muestra las dos.
 - **Privacidad (repo público):** secrets `FPL_ENTRY_ID`, `SMTP_*`, `MAIL_TO`; nunca se imprime el equipo, el id
   ni el correo; errores sin URLs; el único artifact es el HTML del modo prueba con un equipo ficticio.
 - Email: colores de la paleta en línea en `render.py` (los clientes de correo no soportan variables CSS).

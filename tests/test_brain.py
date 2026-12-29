@@ -176,6 +176,87 @@ def test_transfer_respects_bank_and_club_limit_and_threshold():
     assert nofree.in_id is None and "hits" in nofree.reason
 
 
+def transfer(pl_, squad, **kw):
+    args = {"bank": 0.0, "selling": {i: pl_[i]["price"] for i in squad}, "free_transfers": 1, "min_gain": 0.0, "tie_xp": 0.0}
+    return dc.best_transfer(pl_, squad, **(args | kw))
+
+
+def test_transfer_xi_mode_discounts_bench_swap():
+    pl_ = squad_players()
+    squad = list(pl_)
+    pl_[10].update(xp=0.0, xp5=0.0)  # DEF de banca; titulares DEF: 12, 13 y 14 (xp5 16 / 16.5 / 17)
+    pl_[90] = P(90, "DEF", "Zz", 3.0)  # xp5 15: mejora la banca, no llega al once
+    for i in squad:
+        if i != 10:
+            pl_[i]["price"] = 4.0  # solo se puede pagar vendiendo al 10
+    t = transfer(pl_, squad)
+    assert (t.out_id, t.in_id, t.mode) == (10, 90, "xi")
+    assert t.gain_player == pytest.approx(15.0)
+    assert t.gain == pytest.approx(0.15 * 15.0)
+    assert transfer(pl_, squad, bench_weight=0.0).gain == pytest.approx(0.0)
+    keep = transfer(pl_, squad, min_gain=3.0)
+    assert keep.reason == "El mejor cambio solo gana 2.2 xP en el once a 5 GW (umbral 3.0)."
+    assert keep.gain_player == pytest.approx(15.0)
+
+
+def test_transfer_xi_mode_counts_starter_upgrade():
+    pl_ = squad_players()
+    squad = list(pl_)
+    pl_[90] = P(90, "FWD", "Zz", 9.0, price=6.0)
+    pl_[32]["price"] = 6.0  # solo se puede pagar vendiendo al 32, titular (xp5 35 → 45)
+    t = transfer(pl_, squad)
+    assert (t.out_id, t.in_id) == (32, 90)
+    assert t.gain == pytest.approx(10.0) and t.gain_player == pytest.approx(10.0)
+    # Suplente → titular: el once sube lo que va del titular desplazado (20, xp5 22.5) al nuevo, no lo que va del que sale
+    pl_[91] = P(91, "MID", "Yy", 6.5)
+    opt = next(o for o in dc.transfer_options(pl_, squad, 0.0, {}, "xi", 0.0) if (o["out"], o["id"]) == (20, 91))
+    assert opt["gain"] == pytest.approx(32.5 - 22.5) and opt["gain_player"] == pytest.approx(32.5 - 20.0)
+
+
+def test_transfer_player_mode_keeps_old_criterion():
+    pl_ = squad_players()
+    squad = list(pl_)
+    pl_[92] = P(92, "MID", "Zz", 6.5)
+    t = transfer(pl_, squad, mode="player", min_gain=2.0, tie_xp=0.5)
+    assert (t.out_id, t.in_id, t.reason) == (20, 92, None)
+    assert t.gain == t.gain_player == pytest.approx(12.5)
+    keep = transfer(pl_, squad, mode="player", min_gain=99)
+    assert keep.reason == "El mejor cambio solo gana 12.5 xP en 5 GW (umbral 99)."
+    pl_[93] = P(93, "MID", "Yy", 6.45, own=1.0)
+    assert "de ganancia de xP)" in transfer(pl_, squad, mode="player", tie_xp=0.5).note
+    assert "de ganancia en el once (5 GW))" in transfer(pl_, squad, mode="xi", tie_xp=0.5).note
+    with pytest.raises(ValueError, match="transfer_mode"):
+        transfer(pl_, squad, mode="once")
+
+
+def test_goalkeepers_without_xp5_use_simplified_xp():
+    pl_ = squad_players()
+    pl_[1]["xp5"] = pl_[2]["xp5"] = None  # como en producción: xp5_m es null para porteros
+    assert dc.value(pl_[1], "xp5") == pytest.approx(15.0)
+    assert dc.value(pl_[1] | {"xp": None}, "xp5") == 0.0
+    xi, bench, _, total = dc.best_xi(pl_, list(pl_), key="xp5")
+    assert 1 in xi and bench[0] == 2
+    assert total == pytest.approx(5 * sum(pl_[i]["xp"] for i in xi))
+    assert dc.bench_value(pl_, bench, "xp5") == pytest.approx(5 * sum(pl_[i]["xp"] for i in bench))
+    squad = list(pl_)
+    pl_[90] = P(90, "FWD", "Zz", 9.0)
+    assert transfer(pl_, squad).in_id == 90
+
+
+def test_transfer_text_shows_both_gains():
+    from pipeline.brain.render import transfer_text
+
+    pl_ = squad_players()
+
+    def text(**kw):
+        return transfer_text(SimpleNamespace(transfer=dc.Transfer(10, 11, **kw)), pl_)[1]
+
+    assert "+1.1 xP en el once a 5 GW (+8.4 xP por jugador)" in text(gain=1.1, gain_player=8.4)
+    assert text(gain=1.1, gain_player=8.4, reason="Poco.") == "Poco. Por jugador: +8.4 xP."
+    player = text(gain=8.4, gain_player=8.4, mode="player")
+    assert "+8.4 xP en 5 GW" in player and "once" not in player
+
+
 def test_alerts_and_differentials():
     pl_ = squad_players()
     pl_[31].update(status="d", chance=50, news="Knock")

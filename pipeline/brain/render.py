@@ -26,9 +26,12 @@ def transfer_text(d, players) -> tuple[str, str]:
     """(línea corta para el asunto, detalle)."""
     t = d.transfer
     if t.reason:
-        return "Guarda el transfer", t.reason
+        # Si hubo un mejor cambio descartado en modo xi, se añade lo que valdría con el criterio por jugador.
+        extra = f" Por jugador: {t.gain_player:+.1f} xP." if t.mode == "xi" and t.in_id is not None else ""
+        return "Guarda el transfer", t.reason + extra
     out, inn = players[t.out_id], players[t.in_id]
-    detail = f"Sale {out['name']} ({out['team']}) · entra {inn['name']} ({inn['team']}, £{inn['price']:.1f}m): +{t.gain:.1f} xP en 5 GW."
+    gain = f"{t.gain:+.1f} xP en el once a 5 GW ({t.gain_player:+.1f} xP por jugador)" if t.mode == "xi" else f"{t.gain:+.1f} xP en 5 GW"
+    detail = f"Sale {out['name']} ({out['team']}) · entra {inn['name']} ({inn['team']}, £{inn['price']:.1f}m): {gain}."
     if t.note:
         detail += f" {t.note}"
     return f"{out['name']} → {inn['name']}", detail
