@@ -22,20 +22,30 @@ def deadline_ecuador(iso: str) -> str:
     return f"{dias[dt.weekday()]} {dt.day} {meses[dt.month - 1]}, {dt:%H:%M} (hora Ecuador)"
 
 
-def transfer_text(d, players) -> tuple[str, str]:
+def gain_text(t, mode: str) -> str:
+    """Ganancia del fichaje: en modo xi, la del once y, entre paréntesis, la "por jugador" para comparar."""
+    if mode == "xi":
+        return f"{t.gain:+.1f} xP en el once ({t.gain_player:+.1f} xP por jugador)"
+    return f"{t.gain:+.1f} xP en 5 GW"
+
+
+def transfer_text(d, players, mode: str = "xi") -> tuple[str, str]:
     """(línea corta para el asunto, detalle)."""
     t = d.transfer
     if t.reason:
-        return "Guarda el transfer", t.reason
+        extra = ""
+        if t.in_id is not None and mode == "xi":
+            extra = f" Mejor opción: {players[t.out_id]['name']} → {players[t.in_id]['name']}, {gain_text(t, mode)}."
+        return "Guarda el transfer", t.reason + extra
     out, inn = players[t.out_id], players[t.in_id]
-    detail = f"Sale {out['name']} ({out['team']}) · entra {inn['name']} ({inn['team']}, £{inn['price']:.1f}m): +{t.gain:.1f} xP en 5 GW."
+    detail = f"Sale {out['name']} ({out['team']}) · entra {inn['name']} ({inn['team']}, £{inn['price']:.1f}m): {gain_text(t, mode)}, a 5 GW."
     if t.note:
         detail += f" {t.note}"
     return f"{out['name']} → {inn['name']}", detail
 
 
-def subject(d, players, gw: int, deadline: str, preliminary: bool) -> str:
-    short, _ = transfer_text(d, players)
+def subject(d, players, gw: int, deadline: str, preliminary: bool, mode: str = "xi") -> str:
+    short, _ = transfer_text(d, players, mode)
     pre = "[Preliminar] " if preliminary else ""
     return f"{pre}FPL GW{gw}: {short} · C {players[d.captain.id]['name']} · deadline {deadline_ecuador(deadline)}"
 
@@ -74,8 +84,9 @@ def _pitch(d, players) -> str:
 def render(d, players, team, ctx: dict) -> tuple[str, str]:
     """→ (asunto, html). ctx: gw, deadline, preliminary, scoreboard{hits,gws}, notes[list]."""
     gw, deadline = ctx["gw"], ctx["deadline"]
-    subj = subject(d, players, gw, deadline, ctx["preliminary"])
-    _, tr_detail = transfer_text(d, players)
+    mode = ctx.get("transfer_mode", "xi")
+    subj = subject(d, players, gw, deadline, ctx["preliminary"], mode)
+    _, tr_detail = transfer_text(d, players, mode)
     ft = f"{team.free_transfers} transfer(s) libre(s) ({team.free_transfers_source}) · banco £{team.bank:.1f}m"
     cap, vice = players[d.captain.id], players[d.vice.id]
     cap_body = (

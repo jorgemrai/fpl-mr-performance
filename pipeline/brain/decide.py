@@ -28,9 +28,10 @@ class Choice:
 class Transfer:
     out_id: int | None
     in_id: int | None
-    gain: float  # xP 5 GW
+    gain: float  # modo "xi": cambio del xP a 5 GW del once (+ bench_weight · banca); modo "player": xp5(entra) − xp5(sale)
     note: str | None = None
     reason: str | None = None  # por qué "guardar"
+    gain_player: float = 0.0  # xp5(entra) − xp5(sale), el criterio "por jugador" (para comparar)
 
 
 @dataclass
@@ -46,25 +47,37 @@ class Decisions:
     differentials: list[dict] = field(default_factory=list)
 
 
-def value(row: dict) -> float:
-    return row["xp"] if row["xp"] is not None else 0.0
+def value(row: dict, key: str = "xp") -> float:
+    """Valor de un jugador para ordenar: `xp` (próxima GW) o `xp5` (5 GW).
+
+    Porteros con key="xp5": sus métricas xp5 son null, así que se usa 5 · xp (el xP simplificado de portero).
+    """
+    v = row.get(key)
+    if v is None and key == "xp5" and row.get("position") == "GKP" and row.get("xp") is not None:
+        return 5 * row["xp"]
+    return v if v is not None else 0.0
 
 
-def best_xi(players: dict[int, dict], squad: list[int]) -> tuple[list[int], list[int], str, float]:
-    """Mejor XI válido (1 POR, 3-5 DEF, 2-5 MED, 1-3 DEL) por xP; banca = POR suplente + resto por xP."""
-    by_pos = {p: sorted((i for i in squad if players[i]["position"] == p), key=lambda i: (-value(players[i]), i)) for p in POSITIONS}
+def best_xi(players: dict[int, dict], squad: list[int], key: str = "xp") -> tuple[list[int], list[int], str, float]:
+    """Mejor XI válido (1 POR, 3-5 DEF, 2-5 MED, 1-3 DEL) por `key`; banca = POR suplente + resto por `key`."""
+    by_pos = {p: sorted((i for i in squad if players[i]["position"] == p), key=lambda i: (-value(players[i], key), i)) for p in POSITIONS}
     best = None
     for d, m, f in product(range(3, 6), range(2, 6), range(1, 4)):
         if d + m + f != 10 or d > len(by_pos["DEF"]) or m > len(by_pos["MID"]) or f > len(by_pos["FWD"]):
             continue
         xi = by_pos["GKP"][:1] + by_pos["DEF"][:d] + by_pos["MID"][:m] + by_pos["FWD"][:f]
-        total = sum(value(players[i]) for i in xi)
+        total = sum(value(players[i], key) for i in xi)
         if best is None or total > best[0] + 1e-9:
             best = (total, xi, f"{d}-{m}-{f}")
     total, xi, formation = best
-    outfield_bench = sorted((i for i in squad if i not in xi and players[i]["position"] != "GKP"), key=lambda i: (-value(players[i]), i))
+    outfield_bench = sorted((i for i in squad if i not in xi and players[i]["position"] != "GKP"), key=lambda i: (-value(players[i], key), i))
     bench = by_pos["GKP"][1:2] + outfield_bench
     return xi, bench, formation, total
+
+
+def bench_value(players: dict[int, dict], bench: list[int], key: str = "xp") -> float:
+    """Suma del valor de la banca (portero suplente incluido)."""
+    return sum(value(players[i], key) for i in bench)
 
 
 def tie_break(options: list[dict], tie_xp: float, key: str = "xp", what: str = "xP") -> tuple[dict, str | None]:
@@ -96,13 +109,26 @@ def club_counts(players: dict[int, dict], squad: list[int]) -> dict[str, int]:
     return out
 
 
-def best_transfer(
-    players: dict[int, dict], squad: list[int], bank: float, selling: dict[int, float], free_transfers: int, min_gain: float, tie_xp: float
-) -> Transfer:
-    """Mejor fichaje 1x1 por ganancia de xP a 5 GW, con banco y máx. 3 por club. Sin hits. Porteros fuera."""
-    if free_transfers < 1:
-        return Transfer(None, None, 0.0, reason="No tienes transfers libres y no se proponen hits.")
+def transfer_options(
+    players: dict[int, dict],
+    squad: list[int],
+    bank: float,
+    selling: dict[int, float],
+    mode: str = "xi",
+    bench_weight: float = 0.15,
+) -> list[dict]:
+    """Todos los fichajes 1x1 válidos con su ganancia (banco, máx. 3 por club, status a/d, misma posición,
+    sin porteros), de mayor a menor `gain`.
+
+    - mode "player": gain = xp5(entra) − xp5(sale).
+    - mode "xi": gain = (xP 5 GW del mejor once después − antes) + bench_weight · (banca después − antes).
+      Un cambio que no entra al once apenas suma (solo vía bench_weight).
+    Cada opción guarda también gain_player (= criterio "player") para comparar.
+    """
     clubs = club_counts(players, squad)
+    if mode == "xi":  # "antes", una sola vez
+        _, bench_b, _, xi_b = best_xi(players, squad, key="xp5")
+        bench_b_val = bench_value(players, bench_b, key="xp5")
     options = []
     for out_id in squad:
         out = players[out_id]
@@ -116,13 +142,44 @@ def best_transfer(
                 continue
             if p["team"] != out["team"] and clubs.get(p["team"], 0) >= MAX_PER_CLUB:
                 continue
-            options.append({"id": p["id"], "name": p["name"], "own": p["own"], "out": out_id, "gain": p["xp5"] - out["xp5"]})
+            gain_player = p["xp5"] - out["xp5"]
+            if mode == "xi":
+                new_squad = [p["id"] if i == out_id else i for i in squad]
+                _, bench_a, _, xi_a = best_xi(players, new_squad, key="xp5")
+                gain = (xi_a - xi_b) + bench_weight * (bench_value(players, bench_a, key="xp5") - bench_b_val)
+            else:
+                gain = gain_player
+            options.append({"id": p["id"], "name": p["name"], "own": p["own"], "out": out_id, "gain": gain, "gain_player": gain_player})
+    return sorted(options, key=lambda o: (-o["gain"], o["own"] or 0, o["out"], o["id"]))
+
+
+def best_transfer(
+    players: dict[int, dict],
+    squad: list[int],
+    bank: float,
+    selling: dict[int, float],
+    free_transfers: int,
+    min_gain: float,
+    tie_xp: float,
+    mode: str = "xi",
+    bench_weight: float = 0.15,
+) -> Transfer:
+    """Mejor fichaje 1x1 según `mode` (ver transfer_options). Sin hits; "guardar" si no llega a `min_gain`."""
+    if free_transfers < 1:
+        return Transfer(None, None, 0.0, reason="No tienes transfers libres y no se proponen hits.")
+    options = transfer_options(players, squad, bank, selling, mode, bench_weight)
     if not options:
         return Transfer(None, None, 0.0, reason="No hay fichajes posibles con tu banco y el límite de 3 por club.")
-    pick, note = tie_break(options, tie_xp, key="gain", what="ganancia de xP")
+    what = "ganancia en el once (5 GW)" if mode == "xi" else "ganancia de xP"
+    pick, note = tie_break(options, tie_xp, key="gain", what=what)
     if pick["gain"] < min_gain:
-        return Transfer(pick["out"], pick["id"], pick["gain"], reason=f"El mejor cambio solo gana {pick['gain']:.1f} xP en 5 GW (umbral {min_gain}).")
-    return Transfer(pick["out"], pick["id"], pick["gain"], note=note)
+        reason = (
+            f"El mejor cambio solo gana {pick['gain']:.1f} xP en el once a 5 GW (umbral {min_gain})."
+            if mode == "xi"
+            else f"El mejor cambio solo gana {pick['gain']:.1f} xP en 5 GW (umbral {min_gain})."
+        )
+        return Transfer(pick["out"], pick["id"], pick["gain"], reason=reason, gain_player=pick["gain_player"])
+    return Transfer(pick["out"], pick["id"], pick["gain"], note=note, gain_player=pick["gain_player"])
 
 
 def alerts(players: dict[int, dict], squad: list[int], xi: list[int], low_pmin: float) -> list[str]:
@@ -164,7 +221,10 @@ def differentials(players: dict[int, dict], squad: list[int], bank: float, selli
 def decide(players: dict[int, dict], team, cfg: dict) -> Decisions:
     xi, bench, formation, total = best_xi(players, team.squad)
     cap, vice = captain_vice(players, xi, cfg["tie_xp"])
-    tr = best_transfer(players, team.squad, team.bank, team.selling, team.free_transfers, cfg["transfer_min_gain"], cfg["tie_xp"])
+    tr = best_transfer(
+        players, team.squad, team.bank, team.selling, team.free_transfers, cfg["transfer_min_gain"], cfg["tie_xp"],
+        mode=cfg.get("transfer_mode", "xi"), bench_weight=cfg.get("bench_weight", 0.15),
+    )
     total_with_c = total + cap.xp  # el capitán dobla
     return Decisions(
         xi=xi,
