@@ -34,15 +34,15 @@ jobs:
       SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
       MAIL_TO: ${{ secrets.MAIL_TO }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
       - run: uv sync --frozen
 
       # --- modo prueba: equipo ficticio, no envía nada ---
       - name: Modo prueba (equipo ficticio)
         if: inputs.mode == 'test'
         run: uv run python -m pipeline.brain test --out brain_test.html
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: inputs.mode == 'test'
         with:
           name: brain-test-html
@@ -59,7 +59,7 @@ jobs:
       - name: ¿Ya enviado en esta ventana?
         id: sent
         if: steps.plan.outputs.ready == 'true' && steps.plan.outputs.slot != ''
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: .brain-sent
           key: brain-sent-gw${{ steps.plan.outputs.gw }}-${{ steps.plan.outputs.slot }}
@@ -73,7 +73,7 @@ jobs:
 
       - name: Marcar como enviado
         if: steps.send.outcome == 'success'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: .brain-sent
           key: brain-sent-gw${{ steps.plan.outputs.gw }}-${{ steps.plan.outputs.slot }}
